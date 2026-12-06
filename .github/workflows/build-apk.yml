@@ -18,7 +18,7 @@ on:
           - both
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -94,16 +94,33 @@ jobs:
 
       - name: Build Signed Release APK
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug' }}
-        run: gradle :app:assembleRelease --no-daemon
+        run: |
+          gradle :app:assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ClearCut-release.apk
 
       - name: Upload Release APK artifact
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug' }}
         uses: actions/upload-artifact@v4
         with:
           name: ClearCut-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ClearCut-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release with APK
+        if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ClearCut-release.apk --clobber
+          else
+            gh release create "$TAG" ClearCut-release.apk \
+              --title "ClearCut ${TAG}" \
+              --notes "Automated signed Release APK build from commit ${{ github.sha }}." \
+              --latest
+          fi
 
       - name: Build Debug APK
         if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'debug' || inputs.build_type == 'both') }}
