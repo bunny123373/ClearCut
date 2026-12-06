@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">ClearCut</string>
+    <string name="nav_studio">Workspace</string>
+    <string name="nav_audit">Audit</string>
+    <string name="nav_exports">Library</string>
+    <string name="hero_badge">ON-DEVICE MEDIA ENGINE</string>
+    <string name="hero_title">Copyright Audio &amp; Video Studio</string>
+    <string name="hero_subtitle">Inspect real streams, detect stereo music segments, mute or cut claimed timestamps, isolate speech, and export clean MP4/M4A/WAV files natively on device.</string>
+    <string name="action_pick_video">Import Video</string>
+    <string name="action_pick_video_sub">MP4, MOV, MKV from Gallery</string>
+    <string name="action_pick_audio">Import MP3 / Audio</string>
+    <string name="action_pick_audio_sub">MP3, M4A, WAV, AAC files</string>
+    <string name="action_browse_files">Browse Device Files</string>
+    <string name="action_open_yt_studio">YouTube Studio</string>
+    <string name="action_process_export">Clean &amp; Export</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_share">Share</string>
+    <string name="action_save_as">Save Copy</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_change_file">New File</string>
+    <string name="section_claim_segments">Copyright Claim Segments</string>
+    <string name="section_removal_mode">Removal Engine</string>
+    <string name="section_output_format">Audio Export Format</string>
+    <string name="action_mark_start">Mark Start</string>
+    <string name="action_mark_end">Mark End</string>
+    <string name="action_add_range">Add Range</string>
+    <string name="action_paste_yt_range">Paste Timestamp</string>
+    <string name="action_pick_replacement">Select Clean Audio Track</string>
+    <string name="label_before">Original</string>
+    <string name="label_after">Cleaned</string>
+    <string name="exports_empty_title">Your Export Library Is Empty</string>
+    <string name="exports_empty_subtitle">Import a video or MP3 file in Workspace to mute, cut, voice-isolate, or replace copyrighted audio. Every processed file appears here ready for playback and sharing.</string>
+    <string name="status_saved_gallery">Saved to device library &amp; ClearCut Exports</string>
+</resources>

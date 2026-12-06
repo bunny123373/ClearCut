@@ -1,0 +1,6 @@
+{
+  "name": "ClearCut",
+  "description": "On-device video and MP3 copyright audio remover. Mute or trim claimed segments, isolate speech from background music, strip or replace audio tracks, and export clean media.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
