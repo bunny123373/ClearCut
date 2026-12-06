@@ -75,12 +75,11 @@ import com.example.media.RemovalMode
 import com.example.media.TimecodeUtils
 import com.example.ui.components.AudioFormatSelectorCard
 import com.example.ui.components.ClaimRangesCard
+import com.example.ui.components.EditPreviewVideoPlayer
 import com.example.ui.components.PasteTimestampDialog
 import com.example.ui.components.RemovalModeSelector
 import com.example.ui.components.ReplacementAudioCard
-import com.example.ui.components.VideoSurfacePreview
 import com.example.ui.components.VocalIsolationControlsCard
-import com.example.ui.components.WaveformTimelineCard
 import com.example.ui.components.rememberMediaPlayerController
 import com.example.ui.theme.CleanEmerald
 import com.example.ui.theme.CleanEmeraldDark
@@ -725,11 +724,6 @@ private fun StudioEditorView(
         media.uri
     }
     val playerController = rememberMediaPlayerController(activePlaybackUri)
-    val effectiveDurationMs = if (state.previewAfterExport && state.lastExportedItem != null) {
-        playerController.durationMs.takeIf { it > 0L } ?: state.lastExportedItem.durationMs.coerceAtLeast(1000L)
-    } else {
-        media.durationMs
-    }
 
     val isConfigured = when (state.selectedMode) {
         RemovalMode.MUTE_CLAIMED, RemovalMode.TRIM_CLAIMED -> state.claimRanges.isNotEmpty()
@@ -847,7 +841,7 @@ private fun StudioEditorView(
             }
         }
 
-        // Before / After Comparison & Quick Share Banner once cleaned
+        // Quick Share / Save Copy Banner once cleaned
         state.lastExportedItem?.let { exported ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -879,48 +873,6 @@ private fun StudioEditorView(
                     }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(StudioObsidian)
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (!state.previewAfterExport) StudioSurfaceHigh else Color.Transparent)
-                                .clickable { onSetPreviewAfter(false) }
-                                .padding(vertical = 8.dp)
-                                .testTag("preview_before_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Before (Original)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (!state.previewAfterExport) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (state.previewAfterExport) CleanEmerald else Color.Transparent)
-                                .clickable { onSetPreviewAfter(true) }
-                                .padding(vertical = 8.dp)
-                                .testTag("preview_after_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "After (Cleaned)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (state.previewAfterExport) StudioObsidian else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -949,32 +901,21 @@ private fun StudioEditorView(
             }
         }
 
-        // Real Video Preview Surface when editing Video
-        if (media.mediaType == MediaType.VIDEO) {
-            val rotated = media.rotationDegrees == 90 || media.rotationDegrees == 270
-            val w = if (rotated) media.videoHeight else media.videoWidth
-            val h = if (rotated) media.videoWidth else media.videoHeight
-            val aspect = if (w > 0 && h > 0) w.toFloat() / h.toFloat() else 16f / 9f
-            VideoSurfacePreview(
-                controller = playerController,
-                aspectRatioHint = aspect
-            )
-        }
-
-        // Real Interactive Waveform + Transport Controls
-        WaveformTimelineCard(
+        // Unified In-App Video & Timeline Edit-Preview Player
+        EditPreviewVideoPlayer(
+            media = media,
+            controller = playerController,
             waveform = state.waveform,
-            isExtracting = state.isExtractingWaveform,
-            extractionProgress = state.waveformProgress,
-            durationMs = effectiveDurationMs,
-            currentPositionMs = playerController.currentPositionMs,
+            isExtractingWaveform = state.isExtractingWaveform,
+            waveformProgress = state.waveformProgress,
             claimRanges = state.claimRanges,
             pendingMarkStartMs = state.pendingMarkStartMs,
-            isPlaying = playerController.isPlaying,
-            isAfterPreview = state.previewAfterExport && state.lastExportedItem != null,
-            onSeek = { ms -> playerController.seekTo(ms) },
-            onTogglePlay = { playerController.togglePlayPause() },
-            onNudge = { delta -> playerController.seekBy(delta) }
+            removalMode = state.selectedMode,
+            vocalStrength = state.vocalStrength,
+            replacementAudio = state.replacementAudio,
+            hasExportedFile = state.lastExportedItem != null,
+            previewAfterExport = state.previewAfterExport,
+            onSetPreviewAfterExport = onSetPreviewAfter
         )
 
         // Removal Mode Engine Selector
