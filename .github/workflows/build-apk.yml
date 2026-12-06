@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Release APK
 
 on:
   push:
@@ -10,18 +10,19 @@ on:
       build_type:
         description: "Build variant to generate"
         required: true
-        default: "debug"
+        default: "release"
         type: choice
         options:
-          - debug
           - release
+          - debug
+          - both
 
 permissions:
   contents: read
 
 jobs:
   build-apk:
-    name: Build ClearCut APK
+    name: Build ClearCut Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -59,46 +60,60 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Prepare Release Keystore
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/my-upload-key.jks"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "Using repository secret signing keystore."
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Release keystore secrets not set; generating an ephemeral upload keystore for this build."
+            EPHEMERAL_PASS="clearcut-ci-release-key"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$EPHEMERAL_PASS" \
+              -alias upload \
+              -keypass "$EPHEMERAL_PASS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=ClearCut Release,O=ClearCut,C=US"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+          fi
+
       - name: Run unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 
-      - name: Build Debug APK
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
-        run: gradle :app:assembleDebug --no-daemon
-
-      - name: Upload Debug APK artifact
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type == 'debug' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ClearCut-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Decode Release Keystore (Release builds)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' }}
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Error: KEYSTORE_BASE64 secret is required for release builds." >&2
-            exit 1
-          fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-
       - name: Build Signed Release APK
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' }}
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug' }}
         run: gradle :app:assembleRelease --no-daemon
 
       - name: Upload Release APK artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type == 'release' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_type != 'debug' }}
         uses: actions/upload-artifact@v4
         with:
           name: ClearCut-release-apk
           path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Debug APK
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'debug' || inputs.build_type == 'both') }}
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Upload Debug APK artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'debug' || inputs.build_type == 'both') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClearCut-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
