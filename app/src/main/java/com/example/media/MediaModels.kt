@@ -123,7 +123,15 @@ data class ExportedMediaItem(
 
 data class ProcessingProgress(
     val fraction: Float,
-    val stage: String
+    val stage: String,
+    val currentStageIndex: Int = 0,
+    val processedTimeMs: Long = 0L,
+    val totalTimeMs: Long = 0L,
+    val elapsedMs: Long = 0L,
+    val etaMs: Long? = null,
+    val speedMultiplier: Float = 0f,
+    val outputBytesWritten: Long = 0L,
+    val pipelineDetail: String = ""
 )
 
 object TimecodeUtils {

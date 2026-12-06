@@ -43,14 +43,78 @@ class RealMediaProcessor(private val context: Context) {
 
         val tempDir = File(context.cacheDir, "clearcut_work").apply { mkdirs() }
         val tempAudioFile = File(tempDir, "clean_audio_${System.currentTimeMillis()}.m4a")
+        val jobStartWallMs = System.currentTimeMillis()
+        val totalTimeMs = request.source.durationMs.coerceAtLeast(1000L)
+        var lastEmitWallMs = 0L
+        var lastStageIdx = -1
+
+        val pipelineDetail = when {
+            request.source.mediaType == MediaType.VIDEO && request.mode == RemovalMode.STRIP_ALL_AUDIO ->
+                "Video Stream Copy (-c:v copy) · Audio Stripped"
+            request.source.mediaType == MediaType.VIDEO && request.mode == RemovalMode.REPLACE_AUDIO ->
+                "Video Stream Copy · AAC 192k Replacement Mux"
+            request.source.mediaType == MediaType.VIDEO && request.mode == RemovalMode.TRIM_CLAIMED ->
+                "Segment Cut · AAC 192k + MP4 Keyframe Stitch"
+            request.source.mediaType == MediaType.VIDEO && request.mode == RemovalMode.VOCAL_ISOLATE ->
+                "Mid-Side Vocal DSP · AAC 192k + Video Copy"
+            request.source.mediaType == MediaType.VIDEO ->
+                "PCM Mute Fade DSP · AAC 192k + Video Copy"
+            request.audioExportFormat == AudioExportFormat.WAV_PCM ->
+                "16-bit PCM DSP · Lossless RIFF/WAV Export"
+            else ->
+                "16-bit PCM DSP · AAC-LC 192 kbps M4A Export"
+        }
+
+        fun emitTelemetry(
+            fraction: Float,
+            stage: String,
+            stageIndex: Int,
+            force: Boolean = false
+        ) {
+            val now = System.currentTimeMillis()
+            val clamped = fraction.coerceIn(0f, 1f)
+            if (!force && stageIndex == lastStageIdx && (now - lastEmitWallMs) < 90L && clamped < 0.99f) {
+                return
+            }
+            lastEmitWallMs = now
+            lastStageIdx = stageIndex
+
+            val elapsedMs = (now - jobStartWallMs).coerceAtLeast(1L)
+            val processedMs = (clamped * totalTimeMs).toLong().coerceIn(0L, totalTimeMs)
+            val speed = if (elapsedMs >= 200L && processedMs > 0L) {
+                (processedMs.toFloat() / elapsedMs.toFloat()).coerceIn(0.1f, 99.9f)
+            } else 0f
+            val eta = if (clamped >= 0.04f && clamped < 0.99f) {
+                ((elapsedMs.toDouble() / clamped.toDouble()) * (1.0 - clamped.toDouble()))
+                    .toLong()
+                    .coerceAtLeast(0L)
+            } else null
+            val writtenBytes = (if (outputFile.exists()) outputFile.length() else 0L) +
+                (if (tempAudioFile.exists()) tempAudioFile.length() else 0L)
+
+            onProgress(
+                ProcessingProgress(
+                    fraction = clamped,
+                    stage = stage,
+                    currentStageIndex = stageIndex,
+                    processedTimeMs = processedMs,
+                    totalTimeMs = totalTimeMs,
+                    elapsedMs = elapsedMs,
+                    etaMs = eta,
+                    speedMultiplier = speed,
+                    outputBytesWritten = writtenBytes,
+                    pipelineDetail = pipelineDetail
+                )
+            )
+        }
 
         try {
             when {
                 // 1) VIDEO: Lossless strip entire audio track
                 request.source.mediaType == MediaType.VIDEO && request.mode == RemovalMode.STRIP_ALL_AUDIO -> {
-                    onProgress(ProcessingProgress(0.1f, "Copying lossless video stream (stripping audio)..."))
+                    emitTelemetry(0.05f, "Opening video stream...", 0, force = true)
                     stripVideoAudioLossless(request.source, outputFile) { p ->
-                        onProgress(ProcessingProgress(0.1f + p * 0.88f, "Remuxing silent video..."))
+                        emitTelemetry(0.05f + p * 0.90f, "Remuxing lossless silent video...", 2)
                     }
                 }
 
@@ -58,7 +122,7 @@ class RealMediaProcessor(private val context: Context) {
                 request.source.mediaType == MediaType.VIDEO && request.mode == RemovalMode.REPLACE_AUDIO -> {
                     val replacementUri = request.replacementAudioUri
                         ?: throw IllegalArgumentException("Select a clean replacement audio file first.")
-                    onProgress(ProcessingProgress(0.05f, "Encoding replacement audio to AAC..."))
+                    emitTelemetry(0.03f, "Decoding replacement audio track...", 0, force = true)
                     transcodeAudioToCleanAac(
                         sourceUri = replacementUri,
                         outputAacFile = tempAudioFile,
@@ -68,11 +132,12 @@ class RealMediaProcessor(private val context: Context) {
                         vocalOnlyInRanges = false,
                         maxDurationUs = request.source.durationMs * 1000L
                     ) { p ->
-                        onProgress(ProcessingProgress(0.05f + p * 0.60f, "Encoding clean audio track..."))
+                        val stageIdx = if (p < 0.25f) 0 else 1
+                        emitTelemetry(0.03f + p * 0.60f, "Encoding clean replacement AAC stream...", stageIdx)
                     }
-                    onProgress(ProcessingProgress(0.68f, "Muxing lossless video with clean audio..."))
+                    emitTelemetry(0.65f, "Muxing lossless video with clean audio...", 2, force = true)
                     muxVideoWithCleanAudio(request.source, tempAudioFile, outputFile) { p ->
-                        onProgress(ProcessingProgress(0.68f + p * 0.30f, "Finalizing MP4 container..."))
+                        emitTelemetry(0.65f + p * 0.30f, "Writing MP4 container...", 2)
                     }
                 }
 
@@ -84,7 +149,7 @@ class RealMediaProcessor(private val context: Context) {
                         throw IllegalArgumentException("Claimed ranges cover the entire video. Leave at least one clean segment.")
                     }
                     if (request.source.hasAudioTrack) {
-                        onProgress(ProcessingProgress(0.05f, "Cutting claimed segments from audio stream..."))
+                        emitTelemetry(0.03f, "Decoding & cutting claimed audio ranges...", 0, force = true)
                         transcodeAudioToCleanAac(
                             sourceUri = request.source.uri,
                             outputAacFile = tempAudioFile,
@@ -94,17 +159,18 @@ class RealMediaProcessor(private val context: Context) {
                             vocalOnlyInRanges = false,
                             maxDurationUs = null
                         ) { p ->
-                            onProgress(ProcessingProgress(0.05f + p * 0.55f, "Re-encoding trimmed clean audio..."))
+                            val stageIdx = if (p < 0.20f) 0 else 1
+                            emitTelemetry(0.03f + p * 0.55f, "Splicing & encoding clean audio...", stageIdx)
                         }
                     }
-                    onProgress(ProcessingProgress(0.62f, "Cutting claimed segments from video stream..."))
+                    emitTelemetry(0.60f, "Cutting claimed video ranges...", 2, force = true)
                     trimAndMuxVideo(
                         source = request.source,
                         keptIntervalsUs = keptIntervals,
                         trimmedAudioFile = if (request.source.hasAudioTrack && tempAudioFile.exists()) tempAudioFile else null,
                         outputFile = outputFile
                     ) { p ->
-                        onProgress(ProcessingProgress(0.62f + p * 0.36f, "Stitching clean MP4 video..."))
+                        emitTelemetry(0.60f + p * 0.35f, "Stitching clean MP4 video...", 2)
                     }
                 }
 
@@ -113,12 +179,12 @@ class RealMediaProcessor(private val context: Context) {
                     if (!request.source.hasAudioTrack) {
                         throw IllegalArgumentException("This video has no audio track to process.")
                     }
-                    val stageLabel = if (request.mode == RemovalMode.VOCAL_ISOLATE) {
-                        "Applying center-channel vocal isolation DSP..."
+                    val dspLabel = if (request.mode == RemovalMode.VOCAL_ISOLATE) {
+                        "Applying Mid-Side vocal isolation DSP..."
                     } else {
                         "Muting claimed timestamp ranges..."
                     }
-                    onProgress(ProcessingProgress(0.05f, stageLabel))
+                    emitTelemetry(0.03f, "Decoding audio stream...", 0, force = true)
                     transcodeAudioToCleanAac(
                         sourceUri = request.source.uri,
                         outputAacFile = tempAudioFile,
@@ -128,11 +194,12 @@ class RealMediaProcessor(private val context: Context) {
                         vocalOnlyInRanges = request.vocalOnlyInRanges,
                         maxDurationUs = null
                     ) { p ->
-                        onProgress(ProcessingProgress(0.05f + p * 0.65f, stageLabel))
+                        val stageIdx = if (p < 0.15f) 0 else 1
+                        emitTelemetry(0.03f + p * 0.65f, dspLabel, stageIdx)
                     }
-                    onProgress(ProcessingProgress(0.72f, "Muxing lossless video with cleaned audio..."))
+                    emitTelemetry(0.70f, "Muxing lossless video with cleaned audio...", 2, force = true)
                     muxVideoWithCleanAudio(request.source, tempAudioFile, outputFile) { p ->
-                        onProgress(ProcessingProgress(0.72f + p * 0.26f, "Writing clean MP4 output..."))
+                        emitTelemetry(0.70f + p * 0.25f, "Finalizing clean MP4 container...", 2)
                     }
                 }
 
@@ -140,11 +207,11 @@ class RealMediaProcessor(private val context: Context) {
                 request.audioExportFormat == AudioExportFormat.WAV_PCM -> {
                     val stageLabel = when (request.mode) {
                         RemovalMode.MUTE_CLAIMED -> "Muting claimed ranges to WAV..."
-                        RemovalMode.VOCAL_ISOLATE -> "Removing background music to WAV..."
+                        RemovalMode.VOCAL_ISOLATE -> "Isolating speech to WAV..."
                         RemovalMode.TRIM_CLAIMED -> "Cutting claimed ranges to WAV..."
                         else -> "Processing audio to WAV..."
                     }
-                    onProgress(ProcessingProgress(0.05f, stageLabel))
+                    emitTelemetry(0.03f, "Decoding source audio stream...", 0, force = true)
                     transcodeAudioToCleanWav(
                         sourceUri = request.source.uri,
                         outputWavFile = outputFile,
@@ -153,7 +220,12 @@ class RealMediaProcessor(private val context: Context) {
                         vocalStrength = request.vocalStrength,
                         vocalOnlyInRanges = request.vocalOnlyInRanges
                     ) { p ->
-                        onProgress(ProcessingProgress(0.05f + p * 0.92f, stageLabel))
+                        val stageIdx = when {
+                            p < 0.15f -> 0
+                            p < 0.75f -> 1
+                            else -> 2
+                        }
+                        emitTelemetry(0.03f + p * 0.92f, stageLabel, stageIdx)
                     }
                 }
 
@@ -165,7 +237,7 @@ class RealMediaProcessor(private val context: Context) {
                         RemovalMode.TRIM_CLAIMED -> "Cutting claimed ranges & encoding M4A..."
                         else -> "Encoding clean M4A audio..."
                     }
-                    onProgress(ProcessingProgress(0.05f, stageLabel))
+                    emitTelemetry(0.03f, "Decoding source audio stream...", 0, force = true)
                     transcodeAudioToCleanAac(
                         sourceUri = request.source.uri,
                         outputAacFile = outputFile,
@@ -175,12 +247,17 @@ class RealMediaProcessor(private val context: Context) {
                         vocalOnlyInRanges = request.vocalOnlyInRanges,
                         maxDurationUs = null
                     ) { p ->
-                        onProgress(ProcessingProgress(0.05f + p * 0.92f, stageLabel))
+                        val stageIdx = when {
+                            p < 0.15f -> 0
+                            p < 0.75f -> 1
+                            else -> 2
+                        }
+                        emitTelemetry(0.03f + p * 0.92f, stageLabel, stageIdx)
                     }
                 }
             }
 
-            onProgress(ProcessingProgress(1f, "Export complete"))
+            emitTelemetry(0.96f, "Saving to device library...", 3, force = true)
             outputFile
         } finally {
             if (tempAudioFile.exists()) {

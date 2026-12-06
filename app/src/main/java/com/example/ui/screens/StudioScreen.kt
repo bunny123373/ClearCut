@@ -76,6 +76,7 @@ import com.example.media.TimecodeUtils
 import com.example.ui.components.AudioFormatSelectorCard
 import com.example.ui.components.ClaimRangesCard
 import com.example.ui.components.EditPreviewVideoPlayer
+import com.example.ui.components.ExportProgressCard
 import com.example.ui.components.PasteTimestampDialog
 import com.example.ui.components.RemovalModeSelector
 import com.example.ui.components.ReplacementAudioCard
@@ -975,56 +976,10 @@ private fun StudioEditorView(
         // Live Processing Progress OR Primary Clean & Export Button
         val progress = state.processingProgress
         if (progress != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, CleanEmerald, RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = progress.stage,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "${(progress.fraction * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CleanEmerald
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { progress.fraction.coerceIn(0f, 1f) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp)),
-                        color = CleanEmerald,
-                        trackColor = StudioSurfaceHigh
-                    )
-                    OutlinedButton(
-                        onClick = onCancelProcessing,
-                        modifier = Modifier
-                            .align(Alignment.End)
-                            .testTag("cancel_processing_button")
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cancel")
-                    }
-                }
-            }
+            ExportProgressCard(
+                progress = progress,
+                onCancel = onCancelProcessing
+            )
         } else {
             Button(
                 onClick = {

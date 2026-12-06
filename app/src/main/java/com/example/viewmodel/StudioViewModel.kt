@@ -388,7 +388,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             )
             _uiState.update {
                 it.copy(
-                    processingProgress = ProcessingProgress(0.02f, "Initializing media pipeline..."),
+                    processingProgress = ProcessingProgress(
+                        fraction = 0.02f,
+                        stage = "Initializing media pipeline...",
+                        currentStageIndex = 0,
+                        totalTimeMs = source.durationMs
+                    ),
                     errorMessage = null,
                     statusMessage = null
                 )
@@ -411,6 +416,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     "video/mp4"
                 } else {
                     state.audioExportFormat.mimeType
+                }
+                _uiState.update { current ->
+                    current.copy(
+                        processingProgress = current.processingProgress?.copy(
+                            fraction = 0.98f,
+                            stage = "Publishing to device gallery & library...",
+                            currentStageIndex = 3,
+                            etaMs = 0L,
+                            outputBytesWritten = outFile.length()
+                        )
+                    )
                 }
                 val savedPublic = exportRepository.publishToPublicMediaStore(
                     file = outFile,
